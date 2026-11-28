@@ -1,45 +1,75 @@
-name: Update Portfolio Dashboard
+import json
+from pathlib import Path
+import pandas as pd
 
-on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'Portfolio.xlsx'
-      - 'scripts/**'
-  workflow_dispatch:
 
-permissions:
-  contents: write
+def main() -> None:
+  excel_path = Path("Portfolio.xlsx")
+  if not excel_path.exists():
+    raise FileNotFoundError("Portfolio.xlsx not found in repository root.")
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+  df = pd.read_excel(excel_path)
+  records = df.fillna("").to_dict(orient="records")
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+  html_content = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stock Portfolio Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {{ font-family: Arial, sans-serif; margin: 24px; background: #f5f7fa; color: #1e293b; }}
+    .card {{ background: #fff; padding: 20px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 24px; }}
+    .chart-box {{ max-width: 520px; margin: 0 auto; }}
+    table {{ width: 100%; border-collapse: collapse; background: #fff; }}
+    th, td {{ border: 1px solid #e2e8f0; padding: 10px; text-align: left; }}
+    th {{ background: #0f172a; color: #fff; }}
+  </style>
+</head>
+<body>
+  <h1>Stock Portfolio Tracker</h1>
+  <div class="card">
+    <div class="chart-box">
+      <canvas id="portfolioChart"></canvas>
+    </div>
+  </div>
+  <div class="card" id="tableContainer"></div>
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+  <script>
+    const rows = {json.dumps(records, default=str)};
+    if (rows.length > 0) {{
+      const keys = Object.keys(rows[0]);
+      const labelKey = keys[0];
+      const numKey = keys.find(k => typeof rows[0][k] === "number") || keys[1];
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          else
-            pip install openpyxl pandas
-          fi
+      new Chart(document.getElementById("portfolioChart"), {{
+        type: "doughnut",
+        data: {{
+          labels: rows.map(r => String(r[labelKey])),
+          datasets: [{{
+            data: rows.map(r => Number(r[numKey]) || 0)
+          }}]
+        }},
+        options: {{ responsive: true }}
+      }});
 
-      - name: Build HTML dashboard
-        run: python scripts/build_html.py
+      let tbl = "<table><thead><tr>" + keys.map(k => `<th>${{k}}</th>`).join("") + "</tr></thead><tbody>";
+      rows.forEach(r => {{
+        tbl += "<tr>" + keys.map(k => `<td>${{r[k]}}</td>`).join("") + "</tr>";
+      }});
+      tbl += "</tbody></table>";
+      document.getElementById("tableContainer").innerHTML = tbl;
+    }} else {{
+      document.getElementById("tableContainer").innerHTML = "<p>No rows found in Portfolio.xlsx.</p>";
+    }}
+  </script>
+</body>
+</html>
+"""
+  Path("index.html").write_text(html_content, encoding="utf-8")
+  print("Generated index.html successfully.")
 
-      - name: Commit and push updated files
-        run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-          git add -A
-          git diff --staged --quiet || git commit -m "Update portfolio dashboard"
-          git push
+
+if __name__ == "__main__":
+  main()
